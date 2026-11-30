@@ -7,6 +7,8 @@ import android.view.View
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -30,6 +32,22 @@ class BootSplashActivity : ComponentActivity() {
     // True while a user-chosen intro is the one playing. Cleared if it fails and we fall back.
     private var playingCustom = false
 
+    // Shinobido: seletor do arquivo do jogo (ISO/CHD) usado no primeiro uso e em "Trocar jogo".
+    private val pickGame = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) {
+            finish()
+            return@registerForActivityResult
+        }
+        DedicatedGame.set(this, uri)
+        intent = DedicatedGame.bootIntent(intent, uri)
+        launchMainAndFinish()
+    }
+
+    private fun askForGame() {
+        Toast.makeText(this, "Escolha o arquivo do jogo (.iso ou .chd)", Toast.LENGTH_LONG).show()
+        pickGame.launch(arrayOf("*/*"))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The manifest theme (Theme.ARMSX2.Boot) already paints the window black,
         // matching the video's black FrameLayout — no per-theme override, so a
@@ -38,6 +56,22 @@ class BootSplashActivity : ComponentActivity() {
         applyImmersiveUi()
 
         preview = intent?.getBooleanExtra(BootIntro.EXTRA_PREVIEW, false) == true
+
+        // Shinobido: "Trocar jogo" (atalho do ícone) -> esquece o jogo salvo e pede outro.
+        if (intent?.action == DedicatedGame.ACTION_CHANGE_GAME) {
+            DedicatedGame.clear(this)
+            askForGame()
+            return
+        }
+        // Shinobido: toque normal no ícone -> abre direto o jogo salvo (ou pede o arquivo).
+        if (!preview && DedicatedGame.isPlainLaunch(intent)) {
+            val saved = DedicatedGame.get(this)
+            if (saved == null || !DedicatedGame.readable(this, saved)) {
+                askForGame()
+                return
+            }
+            intent = DedicatedGame.bootIntent(intent, saved)
+        }
         val prefs = getSharedPreferences("ARMSX2", MODE_PRIVATE)
         val bootLogoEnabled = prefs.getBoolean("ui.bootLogo", true)
         if (!preview && (!bootLogoEnabled || playedThisProcess)) {
