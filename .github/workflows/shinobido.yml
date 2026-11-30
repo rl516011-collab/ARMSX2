@@ -1,0 +1,63 @@
+# Shinobido: compila so o APK Android (sem macOS/iOS/Linux) a cada push no branch "shinobido".
+name: Shinobido APK
+
+on:
+  push:
+    branches: [shinobido]
+  workflow_dispatch:
+
+concurrency:
+  group: shinobido-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Android APK (Shinobido)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: platforms/android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Liberar espaco em disco
+        working-directory: /
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost || true
+          df -h /
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Instalar NDK + CMake
+        run: yes | sdkmanager "ndk;29.0.14206865" "cmake;3.31.6" >/dev/null || true
+
+      - name: Dependencias do shaderc
+        run: python3 app/src/main/cpp/3rdparty/shaderc/utils/git-sync-deps
+
+      - name: Alvo Rust Android (librashader)
+        run: rustup target add aarch64-linux-android || true
+
+      - name: Compilar APK (play flavor, sem atualizador automatico)
+        run: ./gradlew :app:assemblePlayRelease --stacktrace
+
+      - name: Renomear APK
+        run: |
+          mkdir -p out
+          cp "$(find app/build/outputs/apk -name '*.apk' | head -1)" out/Shinobido.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shinobido-APK
+          path: platforms/android/out/Shinobido.apk
+          if-no-files-found: error
