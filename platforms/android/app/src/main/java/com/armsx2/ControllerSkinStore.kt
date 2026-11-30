@@ -37,6 +37,11 @@ object ControllerSkinStore {
     private const val KEY_ACTIVE_GAME_PREFIX = "skin.active.game."
     private const val NONE = "__none__"
 
+    /** Shinobido: skin usada quando o jogador nunca escolheu uma. Escolher "nenhuma" grava
+     *  [NONE] no global (em vez de apagar a chave), para não voltar para esta. */
+    private const val DEFAULT_SKIN = "builtin:shinobido"
+    private fun globalRaw(): String? = MainActivityRuntime.prefs.getString(KEY_ACTIVE, null) ?: DEFAULT_SKIN
+
     /** RESOLVED skin id for what's on screen now, or null = built-in. Backed state so
      *  the overlay recomposes when it changes.
      *
@@ -62,8 +67,8 @@ object ControllerSkinStore {
         val eff = serial?.takeIf { it.isNotEmpty() }
         val raw = if (eff != null)
             MainActivityRuntime.prefs.getString(KEY_ACTIVE_GAME_PREFIX + eff, null)
-                ?: MainActivityRuntime.prefs.getString(KEY_ACTIVE, null)
-        else MainActivityRuntime.prefs.getString(KEY_ACTIVE, null)
+                ?: globalRaw()
+        else globalRaw()
         activeSerial.value = eff
         val resolved = idOrNull(raw)?.takeIf { builtinFor(it) != null || File(root(ctx), it).isDirectory }
         if (activeSkinId.value != resolved) {
@@ -85,7 +90,7 @@ object ControllerSkinStore {
         val eff = serial?.takeIf { it.isNotEmpty() }
         val raw = if (eff != null && hasGameOverride(eff))
             MainActivityRuntime.prefs.getString(KEY_ACTIVE_GAME_PREFIX + eff, null)
-        else MainActivityRuntime.prefs.getString(KEY_ACTIVE, null)
+        else globalRaw()
         return idOrNull(raw)
     }
 
@@ -161,7 +166,7 @@ object ControllerSkinStore {
 
     private fun ensureLoaded(ctx: Context) {
         if (loaded) return
-        val saved = MainActivityRuntime.prefs.getString(KEY_ACTIVE, null)
+        val saved = idOrNull(globalRaw())
         activeSkinId.value = saved?.takeIf {
             builtinFor(it) != null || File(root(ctx), it).isDirectory
         }
@@ -181,6 +186,7 @@ object ControllerSkinStore {
      *  never collide with an imported skin's folder name. */
     data class BuiltinSkin(val id: String, val name: String, val assetDir: String)
     val BUILTIN: List<BuiltinSkin> = listOf(
+        BuiltinSkin("builtin:shinobido", "Shinobido", "controller_skins/shinobido"),
         BuiltinSkin("builtin:nethersx2", "NetherSX2", "controller_skins/nethersx2"),
         BuiltinSkin("builtin:nethersx2_old", "NetherSX2 Old", "controller_skins/nethersx2_old"),
     )
@@ -208,7 +214,7 @@ object ControllerSkinStore {
         val eff = serial?.takeIf { it.isNotEmpty() }
         MainActivityRuntime.prefs.edit().apply {
             if (eff != null) putString(KEY_ACTIVE_GAME_PREFIX + eff, id ?: NONE)
-            else if (id == null) remove(KEY_ACTIVE)
+            else if (id == null) putString(KEY_ACTIVE, NONE)
             else putString(KEY_ACTIVE, id)
         }.apply()
         // Re-resolve rather than assigning id outright: editing the GLOBAL skin while a

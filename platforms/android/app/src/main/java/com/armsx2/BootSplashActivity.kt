@@ -8,7 +8,6 @@ import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import android.widget.Toast
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -32,20 +31,84 @@ class BootSplashActivity : ComponentActivity() {
     // True while a user-chosen intro is the one playing. Cleared if it fails and we fall back.
     private var playingCustom = false
 
-    // Shinobido: seletor do arquivo do jogo (ISO/CHD) usado no primeiro uso e em "Trocar jogo".
-    private val pickGame = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) {
-            finish()
-            return@registerForActivityResult
+    // Shinobido: escolha da pasta com a ISO e a BIOS (primeiro uso e "Trocar jogo").
+    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree == null) return@registerForActivityResult
+        setupStatus?.text = "Preparando o jogo…"
+        setupButton?.isEnabled = false
+        Thread {
+            val result = runCatching { DedicatedGame.importFolder(applicationContext, tree) }.getOrNull()
+            runOnUiThread { onFolderImported(result) }
+        }.start()
+    }
+    private fun onFolderImported(result: DedicatedGame.FolderResult?) {
+        setupButton?.isEnabled = true
+        val game = result?.game
+        if (game == null) {
+            setupStatus?.text = "Não achei a ISO do jogo nessa pasta.\nColoque o arquivo .iso (ou .chd) nela e escolha de novo."
+            return
         }
-        DedicatedGame.set(this, uri)
-        intent = DedicatedGame.bootIntent(intent, uri)
+        if (!DedicatedGame.hasBios(this)) {
+            setupStatus?.text = "Não achei a BIOS do PS2 nessa pasta (arquivo .bin de 4 MB).\nColoque a BIOS junto com a ISO e escolha de novo."
+            return
+        }
+        intent = DedicatedGame.bootIntent(intent, game)
         launchMainAndFinish()
     }
 
-    private fun askForGame() {
-        Toast.makeText(this, "Escolha o arquivo do jogo (.iso ou .chd)", Toast.LENGTH_LONG).show()
-        pickGame.launch(arrayOf("*/*"))
+    private var setupStatus: android.widget.TextView? = null
+    private var setupButton: android.widget.Button? = null
+
+    /** Tela única de primeiro uso: uma pasta com a ISO e a BIOS, e pronto. */
+    private fun showSetup() {
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val root = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(px(32), px(24), px(32), px(24))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF2A0E0E.toInt(), 0xFF0B0B10.toInt()),
+            )
+        }
+        root.addView(android.widget.TextView(this).apply {
+            text = "SHINOBIDO"
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 34f
+            letterSpacing = 0.2f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = android.view.Gravity.CENTER
+        })
+        root.addView(android.widget.TextView(this).apply {
+            text = "Way of the Ninja"
+            setTextColor(0xFFB8B8C0.toInt())
+            textSize = 15f
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, px(2), 0, px(22))
+        })
+        setupStatus = android.widget.TextView(this).apply {
+            text = "Coloque a ISO do jogo e a BIOS do PS2 na mesma pasta do celular e escolha essa pasta."
+            setTextColor(0xFFE0E0E6.toInt())
+            textSize = 15f
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, 0, 0, px(22))
+        }
+        root.addView(setupStatus)
+        setupButton = android.widget.Button(this).apply {
+            text = "Escolher pasta"
+            setAllCaps(false)
+            textSize = 17f
+            setTextColor(android.graphics.Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFFC62828.toInt())
+                cornerRadius = px(14).toFloat()
+            }
+            layoutParams = android.widget.LinearLayout.LayoutParams(px(260), px(54))
+            setOnClickListener { pickFolder.launch(null) }
+        }
+        root.addView(setupButton)
+        setContentView(root)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,17 +123,20 @@ class BootSplashActivity : ComponentActivity() {
         // Shinobido: "Trocar jogo" (atalho do ícone) -> esquece o jogo salvo e pede outro.
         if (intent?.action == DedicatedGame.ACTION_CHANGE_GAME) {
             DedicatedGame.clear(this)
-            askForGame()
+            showSetup()
             return
         }
         // Shinobido: toque normal no ícone -> abre direto o jogo salvo (ou pede o arquivo).
         if (!preview && DedicatedGame.isPlainLaunch(intent)) {
             val saved = DedicatedGame.get(this)
-            if (saved == null || !DedicatedGame.readable(this, saved)) {
-                askForGame()
+            if (saved == null || !DedicatedGame.readable(this, saved) || !DedicatedGame.hasBios(this)) {
+                showSetup()
                 return
             }
             intent = DedicatedGame.bootIntent(intent, saved)
+            // Sem a vinheta do ARMSX2: vai direto para o jogo.
+            launchMainAndFinish()
+            return
         }
         val prefs = getSharedPreferences("ARMSX2", MODE_PRIVATE)
         val bootLogoEnabled = prefs.getBoolean("ui.bootLogo", true)
