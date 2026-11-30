@@ -228,9 +228,20 @@ object ConfigStore {
 
     internal fun freshInstallSettings(iopThreadDefaultOn: (mtvu: Boolean) -> Boolean, hasVulkan11: Boolean): Settings {
         val defaults = Settings()
+        // Shinobido: padrões de imagem e som para o jogo dedicado. Resolução 2x, patches de tela
+        // cheia (widescreen) e sem entrelaçamento, ajuste automático de desempenho ligado (ele
+        // mesmo baixa a resolução se o aparelho não aguentar) e buffer de áudio maior contra
+        // estalos.
+        val baseOutput = if (hasVulkan11) defaults.output else defaults.output.copy(renderer = "auto")
         return defaults.copy(
             cpu = defaults.cpu.copy(iopThread = iopThreadDefaultOn(defaults.cpu.mtvu)),
-            output = if (hasVulkan11) defaults.output else defaults.output.copy(renderer = "auto"),
+            output = baseOutput.copy(upscaleFloat = 2.0f),
+            emuCore = defaults.emuCore.copy(
+                autoTune = true,
+                enableWideScreenPatches = true,
+                enableNoInterlacingPatches = true,
+            ),
+            audio = defaults.audio.copy(audioBufferMs = 80, audioOutputLatencyMs = 40),
         )
     }
 
